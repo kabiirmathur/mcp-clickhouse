@@ -1,0 +1,20 @@
+name: lake
+on: { push: { branches: ['prove/**'] } }
+permissions: { contents: read }
+jobs:
+  lake:
+    name: ClickHouse ${{ matrix.ch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { ch: ['25.8', '25.10', '26.3', 'latest'] } }
+    env: { CH: '${{ matrix.ch }}', CLICKHOUSE_HOST: localhost, CLICKHOUSE_PORT: '8123', CLICKHOUSE_SECURE: 'false', CLICKHOUSE_VERIFY: 'false' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - run: docker compose -f prove/compose.yaml up -d
+      - run: uv sync --locked --dev
+      - run: uv run --no-project --with 'pyiceberg[s3fs,pyarrow]' --with boto3 --with clickhouse-connect python prove/setup.py
+      - run: CLICKHOUSE_USER=default CLICKHOUSE_PASSWORD=clickhouse uv run --no-sync python prove/ask.py
+      - run: CLICKHOUSE_USER=reader CLICKHOUSE_PASSWORD=reader uv run --no-sync python prove/ask.py
+      - if: failure()
+        run: docker compose -f prove/compose.yaml logs --tail 40

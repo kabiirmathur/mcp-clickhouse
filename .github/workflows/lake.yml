@@ -1,0 +1,26 @@
+name: lake
+on: { push: { branches: ['prove/**'] } }
+permissions: { contents: read }
+jobs:
+  lake:
+    name: ClickHouse ${{ matrix.ch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy: { fail-fast: false, matrix: { ch: ['25.8', '25.10', '26.3', 'latest'] } }
+    env: { CH: '${{ matrix.ch }}', CLICKHOUSE_HOST: localhost, CLICKHOUSE_PORT: '8123', CLICKHOUSE_SECURE: 'false', CLICKHOUSE_VERIFY: 'false' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - run: docker compose -f prove/compose.yaml up -d
+      - run: uv sync --locked --dev
+      - run: uv run --no-project --with 'pyiceberg[s3fs,pyarrow]' --with boto3 --with clickhouse-connect python prove/setup.py
+      - name: Ask as three users, on main and with the fix
+        run: |
+          ask() { for u in default:clickhouse reader:reader reader_on:reader; do CLICKHOUSE_USER=${u%%:*} CLICKHOUSE_PASSWORD=${u##*:} uv run --no-sync python prove/ask.py 2>/dev/null || echo "  ${u%%:*}: failed"; done; }
+          git fetch -q https://github.com/ClickHouse/mcp-clickhouse.git main
+          git checkout -q FETCH_HEAD -- mcp_clickhouse && echo "=== MAIN" && ask
+          uv run --no-sync --with pytest --with pytest-asyncio pytest -q tests/test_data_lake_catalogs.py --tb=no -rf || true
+          git checkout -q HEAD -- mcp_clickhouse && echo "=== FIX" && ask
+          docker compose -f prove/compose.yaml stop rest && echo "=== FIX, CATALOG DOWN" && ask
+      - if: failure()
+        run: docker compose -f prove/compose.yaml logs --tail 40

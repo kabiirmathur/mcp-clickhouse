@@ -20,8 +20,11 @@ for _ in range(60):
     except Exception as e: err = e; time.sleep(1)
 else: raise err
 print("ClickHouse", c.server_version)
+print("settings ->", c.query("SELECT name, value, default, readonly FROM system.settings WHERE name ILIKE '%in_system_tables%'").result_rows)
 c.command("CREATE DATABASE lake ENGINE = DataLakeCatalog('http://rest:8181/v1', 'admin', 'password') SETTINGS catalog_type = 'rest', storage_endpoint = 'http://minio:9000/lakehouse', warehouse = 'lakehouse'", settings={"allow_experimental_database_iceberg": 1})
 c.command("CREATE USER reader IDENTIFIED BY 'reader' SETTINGS readonly = 1")
 c.command("GRANT SELECT, SHOW ON *.* TO reader")
-print("SHOW TABLES FROM lake ->", c.query("SHOW TABLES FROM lake").result_rows)
-print("settings ->", c.query("SELECT name, value, default, readonly FROM system.settings WHERE name ILIKE '%in_system_tables%'").result_rows)
+for _ in range(10):
+    try: print("SHOW TABLES FROM lake ->", c.query("SHOW TABLES FROM lake").result_rows); break
+    except Exception as e: err = e; time.sleep(2)
+else: raise err
